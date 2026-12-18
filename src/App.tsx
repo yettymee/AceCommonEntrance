@@ -9,7 +9,9 @@ import { Scratchpad } from './components/Scratchpad';
 import { CustomQuestionSolverModal } from './components/CustomQuestionSolverModal';
 import { MockExamView } from './components/MockExamView';
 import { ProgressStats } from './components/ProgressStats';
-import { BookOpen, BookmarkCheck, Sparkles, HelpCircle, GraduationCap } from 'lucide-react';
+import { BookOpen, BookmarkCheck, Sparkles, HelpCircle, GraduationCap, Lock, CheckCircle2, RotateCcw, Award } from 'lucide-react';
+import { stripQuestionFormatting } from './utils/formatText';
+import confetti from 'canvas-confetti';
 
 const STORAGE_KEY = 'ace_common_entrance_progress_v1';
 
@@ -40,6 +42,10 @@ export default function App() {
   const [isScratchpadOpen, setIsScratchpadOpen] = useState(false);
   const [scratchpadTitle, setScratchpadTitle] = useState('Rough Work Scratchpad');
   const [isCustomSolverOpen, setIsCustomSolverOpen] = useState(false);
+
+  // Subject Round Practice State (prevents peeping before finishing each subject)
+  const [roundAnswers, setRoundAnswers] = useState<Record<string, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
+  const [submittedRounds, setSubmittedRounds] = useState<Record<string, boolean>>({});
 
   // User Progress
   const [progress, setProgress] = useState<UserProgress>(() => {
@@ -140,7 +146,7 @@ export default function App() {
       // Search query (matches topic, questionText, or passageText)
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase().trim();
-        const inQuestion = q.questionText.toLowerCase().includes(query);
+        const inQuestion = stripQuestionFormatting(q.questionText).toLowerCase().includes(query);
         const inTopic = q.topic.toLowerCase().includes(query);
         const inPassage = q.passageText ? q.passageText.toLowerCase().includes(query) : false;
         if (!inQuestion && !inTopic && !inPassage) return false;
@@ -153,6 +159,68 @@ export default function App() {
   const bookmarkedQuestions = useMemo(() => {
     return PAST_QUESTIONS.filter((q) => progress.bookmarkedQuestionIds.includes(q.id));
   }, [progress.bookmarkedQuestionIds]);
+
+  // Group filtered questions by subject so students finish each subject round before unlocking solutions
+  const groupedSubjectRounds = useMemo(() => {
+    return SUBJECTS.map((subject) => ({
+      subject,
+      questions: filteredQuestions.filter((q) => q.subjectId === subject.id),
+    })).filter((group) => group.questions.length > 0);
+  }, [filteredQuestions]);
+
+  const getRoundKey = (subjectId: SubjectId) =>
+    `${subjectId}::${selectedYear}::${searchQuery.trim().toLowerCase()}`;
+
+  const handleSelectRoundAnswer = (questionId: string, letter: 'A' | 'B' | 'C' | 'D' | 'E') => {
+    setRoundAnswers((prev) => ({
+      ...prev,
+      [questionId]: letter,
+    }));
+  };
+
+  const handleSubmitSubjectRound = (subjectId: SubjectId, questions: typeof PAST_QUESTIONS) => {
+    const roundKey = getRoundKey(subjectId);
+    let correctCount = 0;
+
+    questions.forEach((q) => {
+      const chosen = roundAnswers[q.id];
+      const isCorrect = chosen === q.correctAnswer;
+      if (isCorrect) correctCount++;
+      handleRecordAnswer(q.id, q.subjectId, isCorrect);
+    });
+
+    setSubmittedRounds((prev) => ({
+      ...prev,
+      [roundKey]: true,
+    }));
+
+    const pct = questions.length > 0 ? (correctCount / questions.length) * 100 : 0;
+    if (pct >= 70) {
+      try {
+        confetti({
+          particleCount: 60,
+          spread: 65,
+          origin: { y: 0.7 },
+          colors: ['#4f46e5', '#f59e0b', '#10b981'],
+        });
+      } catch (e) {}
+    }
+  };
+
+  const handleResetSubjectRound = (subjectId: SubjectId, questions: typeof PAST_QUESTIONS) => {
+    const roundKey = getRoundKey(subjectId);
+    setSubmittedRounds((prev) => ({
+      ...prev,
+      [roundKey]: false,
+    }));
+    setRoundAnswers((prev) => {
+      const next = { ...prev };
+      questions.forEach((q) => {
+        delete next[q.id];
+      });
+      return next;
+    });
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col text-slate-900">
@@ -193,19 +261,147 @@ export default function App() {
               />
             </div>
 
-            {/* Questions list */}
-            {filteredQuestions.length > 0 ? (
-              <div className="space-y-4">
-                {filteredQuestions.map((q) => (
-                  <QuestionCard
-                    key={q.id}
-                    question={q}
-                    isBookmarked={progress.bookmarkedQuestionIds.includes(q.id)}
-                    onToggleBookmark={handleToggleBookmark}
-                    onRecordAnswer={handleRecordAnswer}
-                    onOpenScratchpadWithTitle={openScratchpadWithCustomTitle}
-                  />
-                ))}
+            {/* Questions list grouped into Subject Rounds */}
+            {groupedSubjectRounds.length > 0 ? (
+              <div className="space-y-10">
+                {groupedSubjectRounds.map(({ subject, questions }) => {
+                  const roundKey = getRoundKey(subject.id);
+                  const isSubmitted = !!submittedRounds[roundKey];
+                  const answeredCount = questions.filter((q) => !!roundAnswers[q.id]).length;
+                  const totalCount = questions.length;
+                  const allAnswered = answeredCount === totalCount;
+                  const correctCount = questions.filter((q) => roundAnswers[q.id] === q.correctAnswer).length;
+                  const scorePct = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+
+                  return (
+                    <section key={subject.id} className="space-y-4">
+                      {/* Subject Round Status Header */}
+                      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2.5">
+                            <h2 className="text-lg sm:text-xl font-bold text-slate-900 font-display">
+                              {subject.name}
+                            </h2>
+                            <span className="text-xs font-mono font-semibold text-slate-600 tabular-nums">
+                              {answeredCount}/{totalCount} answered
+                            </span>
+                          </div>
+                          {!isSubmitted ? (
+                            <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                              <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              <span>
+                                Solutions stay locked while you solve so you can reason independently. Finish all {totalCount} {totalCount === 1 ? 'question' : 'questions'} to unlock step-by-step answers.
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="text-xs text-emerald-700 font-medium flex items-center gap-1.5">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>
+                                Completed! Score: <strong className="font-mono">{correctCount}/{totalCount} ({scorePct}%)</strong> — all step-by-step solutions are now unlocked below.
+                              </span>
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {!isSubmitted ? (
+                            <button
+                              onClick={() => handleSubmitSubjectRound(subject.id, questions)}
+                              disabled={!allAnswered}
+                              className={`px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                                allAnswered
+                                  ? 'bg-indigo-600 text-white hover:bg-indigo-700 shadow-sm active:scale-95'
+                                  : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                              }`}
+                            >
+                              {allAnswered
+                                ? 'Finish & Unlock Solutions'
+                                : `Answer ${totalCount - answeredCount} more`}
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleResetSubjectRound(subject.id, questions)}
+                              className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors whitespace-nowrap"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Try {subject.shortName} Again</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Subject Questions */}
+                      <div>
+                        {questions.map((q) => (
+                          <QuestionCard
+                            key={`${q.id}-${roundKey}`}
+                            question={q}
+                            isBookmarked={progress.bookmarkedQuestionIds.includes(q.id)}
+                            onToggleBookmark={handleToggleBookmark}
+                            onRecordAnswer={handleRecordAnswer}
+                            onOpenScratchpadWithTitle={openScratchpadWithCustomTitle}
+                            roundMode={true}
+                            selectedAnswer={roundAnswers[q.id] ?? null}
+                            onSelectAnswer={(letter) => handleSelectRoundAnswer(q.id, letter)}
+                            isRoundSubmitted={isSubmitted}
+                          />
+                        ))}
+                      </div>
+
+                      {/* Bottom Subject Round Completion Action */}
+                      {!isSubmitted ? (
+                        <div className="bg-slate-100/80 border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                          <div className="text-xs text-slate-600">
+                            {allAnswered ? (
+                              <span className="font-semibold text-indigo-800">
+                                All {totalCount} {subject.name} questions answered! Ready to check your work and see step-by-step solutions?
+                              </span>
+                            ) : (
+                              <span>
+                                Complete all {totalCount} {subject.name} questions above ({answeredCount}/{totalCount} answered) to unlock the step-by-step solutions.
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            onClick={() => handleSubmitSubjectRound(subject.id, questions)}
+                            disabled={!allAnswered}
+                            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${
+                              allAnswered
+                                ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm active:scale-95'
+                                : 'bg-white border border-slate-200 text-slate-400 cursor-not-allowed'
+                            }`}
+                          >
+                            <CheckCircle2 className="w-4 h-4" />
+                            <span>Finish {subject.shortName} & Reveal Solutions</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                              <Award className="w-5 h-5" />
+                            </div>
+                            <div>
+                              <div className="text-sm font-bold text-slate-900">
+                                {subject.name} Complete · {correctCount}/{totalCount} Correct ({scorePct}%)
+                              </div>
+                              <div className="text-xs text-slate-600">
+                                Review each step-by-step solution above, or ask Teacher Ayo if anything needs extra explanation.
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => handleResetSubjectRound(subject.id, questions)}
+                            className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-emerald-900 bg-white border border-emerald-200 hover:bg-emerald-100/50 transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Retake {subject.shortName}</span>
+                          </button>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
               </div>
             ) : (
               <div className="p-12 text-center bg-white rounded-2xl border border-slate-200 space-y-3">

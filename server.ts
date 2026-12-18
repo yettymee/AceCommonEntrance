@@ -220,7 +220,9 @@ Subject: ${subject || 'Mathematics'}
 Topic: ${topic || 'Standard Syllabus'}
 Difficulty: ${difficulty}
 
-Standard format: Question stem, 5 options (A, B, C, D, E), correct answer, a kid-friendly hint, and step-by-step explanation.`;
+Standard format: Question stem, 5 options (A, B, C, D, E), correct answer, a kid-friendly hint (for the separate hint field only), and step-by-step explanation.
+If the question asks about an underlined word (such as Synonyms or Antonyms / Opposites), wrap the target word in double underscores like __word__ so it renders underlined.
+For Quantitative Aptitude questions, NEVER put hints or explicitly state the mathematical formula/rule inside the question stem; instead provide 2 worked sample examples so students must reason and deduce the pattern themselves.`;
 
     const response = await ai.models.generateContent({
       model: 'gemini-3.8-flash',

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Question, SubjectId, AISolveResult } from '../types';
 import { SUBJECTS } from '../data/pastQuestions';
+import { FormattedQuestionText, stripQuestionFormatting } from '../utils/formatText';
 import {
   Volume2,
   VolumeX,
@@ -16,7 +17,8 @@ import {
   Loader2,
   AlertTriangle,
   RefreshCw,
-  BookOpen
+  BookOpen,
+  Lock
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -26,6 +28,10 @@ interface QuestionCardProps {
   onToggleBookmark: (questionId: string) => void;
   onRecordAnswer: (questionId: string, subjectId: SubjectId, isCorrect: boolean) => void;
   onOpenScratchpadWithTitle?: (title: string) => void;
+  roundMode?: boolean;
+  selectedAnswer?: 'A' | 'B' | 'C' | 'D' | 'E' | null;
+  onSelectAnswer?: (letter: 'A' | 'B' | 'C' | 'D' | 'E') => void;
+  isRoundSubmitted?: boolean;
 }
 
 export const QuestionCard: React.FC<QuestionCardProps> = ({
@@ -34,8 +40,12 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
   onToggleBookmark,
   onRecordAnswer,
   onOpenScratchpadWithTitle,
+  roundMode = false,
+  selectedAnswer,
+  onSelectAnswer,
+  isRoundSubmitted = false,
 }) => {
-  const [selectedOption, setSelectedOption] = useState<'A' | 'B' | 'C' | 'D' | 'E' | null>(null);
+  const [localSelectedOption, setLocalSelectedOption] = useState<'A' | 'B' | 'C' | 'D' | 'E' | null>(null);
   const [showSolution, setShowSolution] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
@@ -61,9 +71,24 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
 
   const subject = SUBJECTS.find((s) => s.id === question.subjectId) || SUBJECTS[0];
 
+  const selectedOption = roundMode ? (selectedAnswer ?? null) : localSelectedOption;
+  const solutionsUnlocked = roundMode ? isRoundSubmitted : true;
+  const revealFeedback = roundMode ? isRoundSubmitted : localSelectedOption !== null;
+
+  React.useEffect(() => {
+    if (!roundMode) return;
+    setShowSolution(isRoundSubmitted);
+  }, [roundMode, isRoundSubmitted]);
+
   const handleSelectOption = (letter: 'A' | 'B' | 'C' | 'D' | 'E') => {
-    if (selectedOption !== null) return; // Prevent multiple clicks on practice
-    setSelectedOption(letter);
+    if (roundMode) {
+      if (isRoundSubmitted) return;
+      onSelectAnswer?.(letter);
+      return;
+    }
+
+    if (localSelectedOption !== null) return; // Prevent multiple clicks on practice
+    setLocalSelectedOption(letter);
     const isCorrect = letter === question.correctAnswer;
     onRecordAnswer(question.id, question.subjectId, isCorrect);
 
@@ -79,7 +104,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         // ignore if canvas-confetti fails
       }
     }
-    // Auto-reveal solution so kids learn immediately
+    // Auto-reveal solution so kids learn immediately in standalone mode
     setShowSolution(true);
   };
 
@@ -102,7 +127,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
     if (question.passageText) {
       fullSpeech += `Story passage: ${question.passageText}. `;
     }
-    fullSpeech += `${question.questionText}. `;
+    fullSpeech += `${stripQuestionFormatting(question.questionText)}. `;
     fullSpeech += `Option A: ${question.options.find((o) => o.letter === 'A')?.text || ''}. `;
     fullSpeech += `Option B: ${question.options.find((o) => o.letter === 'B')?.text || ''}. `;
     fullSpeech += `Option C: ${question.options.find((o) => o.letter === 'C')?.text || ''}. `;
@@ -292,7 +317,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         {/* Question Prompt */}
         <div>
           <h3 className="text-base sm:text-lg font-semibold text-slate-900 leading-snug">
-            {question.questionText}
+            <FormattedQuestionText text={question.questionText} />
           </h3>
         </div>
 
@@ -301,11 +326,11 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           {question.options.map((opt) => {
             const isSelected = selectedOption === opt.letter;
             const isCorrect = opt.letter === question.correctAnswer;
-            const hasAnswered = selectedOption !== null;
+            const isDisabled = roundMode ? isRoundSubmitted : localSelectedOption !== null;
 
             let optionStyle = 'border-slate-200 bg-slate-50/50 hover:bg-slate-100/70 text-slate-800';
 
-            if (hasAnswered) {
+            if (revealFeedback) {
               if (isCorrect) {
                 optionStyle = 'border-emerald-500 bg-emerald-50 text-emerald-950 ring-1 ring-emerald-500';
               } else if (isSelected && !isCorrect) {
@@ -321,15 +346,15 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               <button
                 key={opt.letter}
                 onClick={() => handleSelectOption(opt.letter)}
-                disabled={hasAnswered}
+                disabled={isDisabled}
                 className={`w-full flex items-center justify-between p-3.5 sm:p-4 rounded-xl border text-left text-sm font-medium transition-all ${optionStyle}`}
               >
                 <div className="flex items-center gap-3">
                   <span
                     className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs shrink-0 ${
-                      hasAnswered && isCorrect
+                      revealFeedback && isCorrect
                         ? 'bg-emerald-600 text-white'
-                        : hasAnswered && isSelected && !isCorrect
+                        : revealFeedback && isSelected && !isCorrect
                         ? 'bg-rose-600 text-white'
                         : isSelected
                         ? 'bg-indigo-600 text-white'
@@ -341,7 +366,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                   <span className="text-sm sm:text-base leading-snug">{opt.text}</span>
                 </div>
 
-                {hasAnswered && (
+                {revealFeedback ? (
                   <div className="shrink-0 ml-3">
                     {isCorrect ? (
                       <span className="flex items-center gap-1 text-xs font-bold text-emerald-700">
@@ -355,14 +380,18 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                       </span>
                     ) : null}
                   </div>
-                )}
+                ) : isSelected ? (
+                  <span className="shrink-0 ml-3 text-xs font-semibold text-indigo-700">
+                    Selected
+                  </span>
+                ) : null}
               </button>
             );
           })}
         </div>
 
-        {/* Immediate Result Feedback Banner */}
-        {selectedOption !== null && (
+        {/* Immediate Result Feedback Banner (Only shown after feedback is revealed) */}
+        {revealFeedback && selectedOption !== null && (
           <div
             className={`p-3.5 rounded-xl text-sm flex items-center justify-between gap-3 ${
               selectedOption === question.correctAnswer
@@ -395,57 +424,71 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
           </div>
         )}
 
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowSolution(!showSolution)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-            >
-              <Lightbulb className="w-3.5 h-3.5 text-amber-600" />
-              <span>{showSolution ? 'Hide Step-by-Step Solution' : 'Show Step-by-Step Solution'}</span>
-            </button>
+        {/* Action Controls (Locked during an active subject round) */}
+        {solutionsUnlocked ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => setShowSolution(!showSolution)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                <Lightbulb className="w-3.5 h-3.5 text-amber-600" />
+                <span>{showSolution ? 'Hide Step-by-Step Solution' : 'Show Step-by-Step Solution'}</span>
+              </button>
+
+              <button
+                onClick={handleSolveWithAI}
+                disabled={isSolvingAI}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
+              >
+                {isSolvingAI ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                    <span>Solving...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Explain with Teacher Ayo</span>
+                  </>
+                )}
+              </button>
+            </div>
 
             <button
-              onClick={handleSolveWithAI}
-              disabled={isSolvingAI}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
+              onClick={handleGenerateSimilar}
+              disabled={isGeneratingSimilar}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-50 rounded-lg transition-colors ml-auto"
             >
-              {isSolvingAI ? (
+              {isGeneratingSimilar ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-                  <span>Solving...</span>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Making practice question...</span>
                 </>
               ) : (
                 <>
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Explain with Teacher Ayo</span>
+                  <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Practice Similar Question</span>
                 </>
               )}
             </button>
           </div>
-
-          <button
-            onClick={handleGenerateSimilar}
-            disabled={isGeneratingSimilar}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-600 hover:bg-slate-50 rounded-lg transition-colors ml-auto"
-          >
-            {isGeneratingSimilar ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Making practice question...</span>
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                <span>Practice Similar Question</span>
-              </>
+        ) : (
+          <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>Step-by-step solution unlocks after you finish all questions in this subject.</span>
+            </div>
+            {selectedOption && (
+              <span className="text-[11px] text-indigo-600 font-medium whitespace-nowrap">
+                You can still change your pick
+              </span>
             )}
-          </button>
-        </div>
+          </div>
+        )}
 
         {/* Step-by-Step Solution Panel */}
-        {showSolution && (
+        {solutionsUnlocked && showSolution && (
           <div className="mt-4 p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
               <div className="flex items-center gap-2">
@@ -583,7 +626,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         )}
 
         {/* Live Similar Practice Question Drill */}
-        {similarQuestion && (
+        {solutionsUnlocked && similarQuestion && (
           <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-amber-800 flex items-center gap-1.5">
@@ -598,7 +641,9 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
               </button>
             </div>
 
-            <p className="text-sm font-semibold text-slate-900">{similarQuestion.question}</p>
+            <p className="text-sm font-semibold text-slate-900">
+              <FormattedQuestionText text={similarQuestion.question} />
+            </p>
 
             <div className="grid grid-cols-1 gap-2">
               {similarQuestion.options.map((optStr, idx) => {

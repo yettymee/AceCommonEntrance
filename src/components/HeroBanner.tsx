@@ -39,7 +39,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
         </h1>
 
         <p className="text-sm sm:text-base text-slate-300 max-w-2xl leading-relaxed">
-          Solve real exam questions across all approved subjects—Mathematics, English Language, Quantitative Aptitude, Verbal Aptitude, Basic Science & Technology, and Social Studies. Learn with friendly explanations, built-in rough work pad, and AI tutor support.
+          Solve real exam questions from 2022 to 2025 across all approved subjects—Mathematics, English Language, Quantitative Aptitude, Verbal Aptitude, Basic Science & Technology, Social Studies, and Vocational & Agricultural Studies. Learn with step-by-step solutions unlocked after each subject, built-in rough work pad, and AI tutor support.
         </p>
 
         {/* Action Buttons */}

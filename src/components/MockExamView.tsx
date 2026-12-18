@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Question, SubjectId, MockExamResult } from '../types';
 import { PAST_QUESTIONS, SUBJECTS } from '../data/pastQuestions';
+import { FormattedQuestionText } from '../utils/formatText';
 import {
   Clock,
   Flag,
@@ -347,7 +348,7 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
 
           <div className="flex items-start justify-between gap-4">
             <h3 className="text-base sm:text-lg font-semibold text-slate-900 leading-snug">
-              {currentQ.questionText}
+              <FormattedQuestionText text={currentQ.questionText} />
             </h3>
 
             <button
@@ -587,7 +588,9 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
                   </div>
                 </div>
 
-                <p className="text-sm font-semibold text-slate-900">{q.questionText}</p>
+                <p className="text-sm font-semibold text-slate-900">
+                  <FormattedQuestionText text={q.questionText} />
+                </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   {q.options.map((opt) => (
@@ -607,10 +610,27 @@ export const MockExamView: React.FC<MockExamViewProps> = ({
                   ))}
                 </div>
 
-                {/* Explanation */}
-                <div className="p-3 bg-slate-50 rounded-xl text-xs text-slate-700 space-y-1 border border-slate-200">
-                  <span className="font-bold text-indigo-700">How to solve:</span>
-                  <p>{q.standardSolution.steps.map((s) => s.explanation).join(' ')}</p>
+                {/* Step-by-Step Explanation */}
+                <div className="p-3.5 bg-slate-50 rounded-xl text-xs text-slate-700 space-y-2 border border-slate-200">
+                  <span className="font-bold text-indigo-700 block">Step-by-Step Solution:</span>
+                  <div className="space-y-1.5">
+                    {q.standardSolution.steps.map((s) => (
+                      <div key={s.stepNumber} className="space-y-0.5">
+                        <p className="font-semibold text-slate-800">
+                          Step {s.stepNumber}: {s.title}
+                        </p>
+                        <p className="text-slate-700 whitespace-pre-line">{s.explanation}</p>
+                        {s.mathWork && (
+                          <div className="px-2.5 py-1 bg-white border border-slate-200 rounded-md font-mono text-slate-900 inline-block">
+                            {s.mathWork}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <p className="text-indigo-800 font-medium pt-1 border-t border-slate-200/80">
+                    Key Rule: {q.standardSolution.keyConcept}
+                  </p>
                   <p className="text-amber-800 font-medium">Tip: {q.standardSolution.kidTip}</p>
                 </div>
               </div>
